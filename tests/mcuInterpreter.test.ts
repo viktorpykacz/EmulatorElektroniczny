@@ -137,6 +137,10 @@ describe('MCU Virtual Machine (Arduino Uno & ESP32)', () => {
         Serial.begin(9600);
         int q = 7 / 2;
         Serial.println(q);
+        int m = 1;
+        m <<= 4;
+        m >>= 1;
+        Serial.println(m);
         byte c = 250;
         c += 10;
         Serial.println(c);
@@ -159,7 +163,7 @@ describe('MCU Virtual Machine (Arduino Uno & ESP32)', () => {
     const vm = new McuVirtualMachine(ARDUINO_UNO_SPEC, code, (line) => logs.push(line));
     expect(vm.error).toBeNull();
     vm.step(0);
-    expect(logs).toEqual(['3', '4', '2.50', '3.142', 'FF', 'A', '0', '2']);
+    expect(logs).toEqual(['3', '8', '4', '2.50', '3.142', 'FF', 'A', '0', '2']);
   });
 
   it('stops tone(pin, freq, duration) after the duration', () => {

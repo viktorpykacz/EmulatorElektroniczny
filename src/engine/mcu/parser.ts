@@ -388,7 +388,7 @@ class Parser {
   private parseAssignment(): Expr {
     const left = this.parseTernary();
     const t = this.peek();
-    if (t.type === 'OP' && ['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^='].includes(t.value)) {
+    if (t.type === 'OP' && ['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='].includes(t.value)) {
       this.advance();
       const right = this.parseAssignment();
       return { kind: 'Assign', op: t.value, target: left, value: right, line: t.line };

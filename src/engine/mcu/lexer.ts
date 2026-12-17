@@ -242,6 +242,14 @@ export function tokenize(rawSource: string): Token[] {
     }
 
     // Two-character operators
+    // Three-character compound shifts first, so `<<=` is not split into `<<` and `=`
+    const three = source.slice(i, i + 3);
+    if (three === '<<=' || three === '>>=') {
+      tokens.push({ type: 'OP', value: three, line });
+      i += 3;
+      continue;
+    }
+
     const two = source.slice(i, i + 2);
     if (TWO_CHAR_OPS.has(two)) {
       tokens.push({ type: 'OP', value: two, line });

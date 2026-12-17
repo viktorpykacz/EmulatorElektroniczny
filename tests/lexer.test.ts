@@ -34,17 +34,15 @@ describe('MCU C++/Arduino Lexer', () => {
     ]);
   });
 
-  it('tokenizes two-character operators as single OP tokens and splits <<= into << and =', () => {
-    const tokens = tokenize('a <<= 1; b >> 2; c != d && e || f; x++; y += 3;');
+  it('tokenizes multi-character operators (including <<= and >>=) as single OP tokens', () => {
+    const tokens = tokenize('a <<= 1; b >> 2; c != d && e || f; x++; y += 3; z >>= 1;');
     const ops = tokens.filter((t) => t.type === 'OP').map((t) => t.value);
-    // Current behavior: lexer checks 2-char then 1-char operators, so `<<=` is tokenized as `<<` followed by `=`
-    expect(ops).toEqual(['<<', '=', '>>', '!=', '&&', '||', '++', '+=']);
+    expect(ops).toEqual(['<<=', '>>', '!=', '&&', '||', '++', '+=', '>>=']);
 
     const shiftAssign = tokenize('a <<= 1;');
     expect(shiftAssign.map((t) => ({ type: t.type, value: t.value }))).toEqual([
       { type: 'IDENT', value: 'a' },
-      { type: 'OP', value: '<<' },
-      { type: 'OP', value: '=' },
+      { type: 'OP', value: '<<=' },
       { type: 'NUMBER', value: '1' },
       { type: 'PUNCT', value: ';' },
       { type: 'EOF', value: '' },

@@ -12,13 +12,14 @@ Stany: `[ ]` do zrobienia, `[~]` w trakcie (gałąź), `[?]` czeka na odbiór, `
 | A4 | [x] | C | `continue` w `switch` wewnątrz pętli nie przerywał iteracji; `tone(pin, f, czas)` nigdy się nie wyłączał. | `src/engine/mcu/interpreter.ts` |
 | A5 | [x] | C | Solver liczył prądy i stan kondensatorów z napięć zaokrąglonych do 1 mV (przełącznik 0,05 Ω pokazywał 20 mA lub 0 mA zamiast prądu obwodu). | `src/engine/circuitSolver.ts` |
 | A6 | [x] | C | Błąd zapisu/odczytu pliku w Electronie kończył się cichym odrzuceniem obietnicy; teraz komunikat dla użytkownika. Ostrzeżenie PostCSS o typie modułu (plik → `postcss.config.mjs`). | `electron/main.ts`, `electron/preload.ts`, `src/types/electronics.ts`, `TopNavBar.tsx`, `LibraryManagerView.tsx` |
+| A8 | [x] | C | `<<=` i `>>=` były dzielone na `<<` + `=` (błąd składni w szkicu); wykryte przez testy B1. | `lexer.ts`, `parser.ts`, `interpreter.ts`, testy |
 | A7 | [x] | C | Testy regresyjne: wszystkie projekty przykładowe symulują się bez NaN i błędów; nowe przypadki interpretera. | `tests/circuitSolver.test.ts`, `tests/mcuInterpreter.test.ts` |
 
 ## Etap B: dalsze usprawnienia
 
 | # | Stan | Wyk. | Zadanie | Pliki |
 |---|---|---|---|---|
-| B1 | [ ] | G | **Testy lexera i parsera** (dziś testowane tylko pośrednio przez interpreter). Opis: `tools/zlecenia/B1.md`. | `tests/lexer.test.ts`, `tests/parser.test.ts` |
+| B1 | [x] | G | **Testy lexera i parsera** (dziś testowane tylko pośrednio przez interpreter). Opis: `tools/zlecenia/B1.md`. | `tests/lexer.test.ts`, `tests/parser.test.ts` |
 | B2 | [ ] | C | Prądy w stanie komponentów: mostek Graetza, stabilizator i transformator pokazują 0 mA, a kondensator filtrujący ujemny prąd przy ładowaniu (różnica względem stanu sprzed wszystkich podkroków AC). | `src/engine/circuitSolver.ts`, testy |
 | B3 | [ ] | G | Brakujące API Arduino w interpreterze: `Serial.parseInt()`, `String.indexOf/substring/charAt/trim`, `constrain` dla float, `abs` w makrach. Wzór: `callSerial` i obsługa metod `String` w `interpreter.ts`. | `src/engine/mcu/interpreter.ts`, `tests/mcuInterpreter.test.ts` |
 | B4 | [ ] | C | Decyzja: czy emulować 16-bitowy `int` na Arduino Uno (przepełnienie przy 32767), czy zostawić 32-bitowy jak na ESP32. | `src/engine/mcu/interpreter.ts`, `boards.ts` |

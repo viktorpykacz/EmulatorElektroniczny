@@ -573,6 +573,8 @@ export class McuVirtualMachine {
           else if (expr.op === '&=') finalVal = Math.trunc(Number(cur)) & Math.trunc(Number(rhs));
           else if (expr.op === '|=') finalVal = Math.trunc(Number(cur)) | Math.trunc(Number(rhs));
           else if (expr.op === '^=') finalVal = Math.trunc(Number(cur)) ^ Math.trunc(Number(rhs));
+          else if (expr.op === '<<=') finalVal = Math.trunc(Number(cur)) << Math.trunc(Number(rhs));
+          else if (expr.op === '>>=') finalVal = Math.trunc(Number(cur)) >> Math.trunc(Number(rhs));
         }
         yield* this.assignTarget(expr.target, finalVal, scope);
         return finalVal;
