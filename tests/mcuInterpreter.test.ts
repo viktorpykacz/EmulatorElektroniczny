@@ -263,4 +263,34 @@ describe('MCU Virtual Machine (Arduino Uno & ESP32)', () => {
     expect(vm.error).toBeNull();
     expect(vm.hw.pinOutputs[13]).toBe(1);
   });
+  it('uses a 16-bit int on Arduino Uno and a 32-bit int on ESP32', () => {
+    const code = `
+      void setup() {
+        int a = 30000;
+        a = a + 5000;
+        Serial.println(a);
+        unsigned int u = 65535;
+        u++;
+        Serial.println(u);
+        long l = 30000;
+        l = l + 5000;
+        Serial.println(l);
+        short s = 40000;
+        Serial.println(s);
+        unsigned long big = 4294967295;
+        big += 2;
+        Serial.println(big);
+      }
+      void loop() {}
+    `;
+    const run = (spec: typeof ARDUINO_UNO_SPEC) => {
+      const logs: string[] = [];
+      const vm = new McuVirtualMachine(spec, code, (line) => logs.push(line));
+      vm.step(0);
+      expect(vm.error).toBeNull();
+      return logs;
+    };
+    expect(run(ARDUINO_UNO_SPEC)).toEqual(['-30536', '0', '35000', '-25536', '1']);
+    expect(run(ESP32_SPEC)).toEqual(['35000', '65536', '35000', '-25536', '1']);
+  });
 });

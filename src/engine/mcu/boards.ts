@@ -3,6 +3,8 @@ export interface McuBoardSpec {
   name: string;
   logicVoltage: number;
   adcMax: number;
+  /** Width of `int` / `unsigned int`: 16 on AVR (Uno), 32 on ESP32. */
+  intBits: 16 | 32;
   builtInLedPin: number;
   pinAliases: Record<string, number>;
   gpioToPinId: Record<number, string>;
@@ -15,6 +17,7 @@ export const ARDUINO_UNO_SPEC: McuBoardSpec = {
   name: 'Arduino Uno',
   logicVoltage: 5.0,
   adcMax: 1023,
+  intBits: 16,
   builtInLedPin: 13,
   pinAliases: {
     LED_BUILTIN: 13,
@@ -68,6 +71,7 @@ export const ESP32_SPEC: McuBoardSpec = {
   id: 'mcu_esp32',
   name: 'ESP32 DevKit V1',
   logicVoltage: 3.3,
+  intBits: 32,
   adcMax: 4095,
   builtInLedPin: 2,
   pinAliases: {

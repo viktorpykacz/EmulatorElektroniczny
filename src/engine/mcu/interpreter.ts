@@ -32,8 +32,21 @@ function isFloatType(type: string | undefined): boolean {
   return !!type && /\b(float|double)\b/.test(type);
 }
 
-// Arduino-like storage semantics: integer variables truncate (and 8/16-bit types wrap), bool stores true/false.
-function coerceToType(type: string | undefined, value: RuntimeValue): RuntimeValue {
+const wrapSigned = (n: number, bits: number) => (bits === 32 ? n | 0 : (n << (32 - bits)) >> (32 - bits));
+const wrapUnsigned = (n: number, bits: number) => (bits === 32 ? n >>> 0 : n & ((1 << bits) - 1));
+
+/** Bits of an integer type on the given board (`int` is 16-bit on AVR), or null when it is not wrapped. */
+function integerBits(type: string, intBits: number): number | null {
+  if (/\b(u?int64_t|long long)\b/.test(type)) return null;
+  if (/\b(byte|u?int8_t)\b/.test(type) || /\bunsigned char\b/.test(type)) return 8;
+  if (/\b(word|u?int16_t|short)\b/.test(type)) return 16;
+  if (/\b(long|u?int32_t|size_t)\b/.test(type)) return 32;
+  if (/\b(int|unsigned|signed)\b/.test(type)) return intBits;
+  return null; // plain char: truncate only
+}
+
+// Arduino-like storage semantics: integer variables truncate and wrap at their width, bool stores true/false.
+function coerceToType(type: string | undefined, value: RuntimeValue, intBits = 32): RuntimeValue {
   if (!type || Array.isArray(value) || typeof value === 'string') return value;
   if (/\bString\b/.test(type)) return String(value);
   if (/\b(bool|boolean)\b/.test(type)) return value !== 0 && value !== false;
@@ -41,21 +54,25 @@ function coerceToType(type: string | undefined, value: RuntimeValue): RuntimeVal
   if (!/\b(int|long|short|unsigned|signed|char|byte|word|u?int(8|16|32|64)_t|size_t)\b/.test(type)) return value;
   const n = Math.trunc(Number(value));
   if (!Number.isFinite(n)) return 0;
-  if (/\b(byte|uint8_t)\b/.test(type) || /\bunsigned char\b/.test(type)) return n & 0xff;
-  if (/\bint8_t\b/.test(type)) return (n << 24) >> 24;
-  if (/\b(word|uint16_t)\b/.test(type)) return n & 0xffff;
-  if (/\bint16_t\b/.test(type)) return (n << 16) >> 16;
-  return n;
+  const bits = integerBits(type, intBits);
+  if (bits === null) return n;
+  const unsigned = /\b(unsigned|byte|word|uint\d+_t|size_t)\b/.test(type);
+  return unsigned ? wrapUnsigned(n, bits) : wrapSigned(n, bits);
 }
+
+type Coerce = (type: string | undefined, value: RuntimeValue) => RuntimeValue;
 
 class Scope {
   private vars = new Map<string, RuntimeValue>();
   private types = new Map<string, string>();
-  constructor(private parent?: Scope) {}
+  readonly coerce: Coerce;
+  constructor(private parent?: Scope, coerce?: Coerce) {
+    this.coerce = coerce ?? parent?.coerce ?? coerceToType;
+  }
 
   define(name: string, value: RuntimeValue, type?: string): void {
     if (type) this.types.set(name, type);
-    this.vars.set(name, coerceToType(type, value));
+    this.vars.set(name, this.coerce(type, value));
   }
 
   typeOf(name: string): string | undefined {
@@ -76,7 +93,7 @@ class Scope {
 
   set(name: string, value: RuntimeValue): void {
     if (this.vars.has(name)) {
-      this.vars.set(name, coerceToType(this.types.get(name), value));
+      this.vars.set(name, this.coerce(this.types.get(name), value));
       return;
     }
     if (this.parent && this.parent.has(name)) {
@@ -122,7 +139,7 @@ export class McuVirtualMachine {
       lcdLines: ['                ', '                '],
       lcdCursor: { col: 0, row: 0 },
     };
-    this.globalScope = new Scope();
+    this.globalScope = new Scope(undefined, (type, value) => coerceToType(type, value, spec.intBits));
     this.initConstants();
 
     try {
@@ -251,7 +268,7 @@ export class McuVirtualMachine {
     for (const stmt of fn.body) {
       const ctrl = yield* this.execStmt(stmt, scope);
       if (ctrl.type === 'return') {
-        return coerceToType(fn.returnType, ctrl.value ?? 0);
+        return scope.coerce(fn.returnType, ctrl.value ?? 0);
       }
     }
     return 0;
@@ -385,7 +402,7 @@ export class McuVirtualMachine {
           // char text[] = "abc"; -> character codes
           val = Array.from(val, (ch) => ch.charCodeAt(0));
         } else if (Array.isArray(val)) {
-          val = val.map((v) => coerceToType(stmt.varType, v));
+          val = val.map((v) => scope.coerce(stmt.varType, v));
         }
       } else {
         const size = stmt.arraySize ? Number(yield* this.evalExpr(stmt.arraySize, scope)) : 0;
@@ -462,7 +479,7 @@ export class McuVirtualMachine {
   private *evalExpr(expr: Expr, scope: Scope): Generator<YieldSignal, RuntimeValue, void> {
     switch (expr.kind) {
       case 'Cast':
-        return coerceToType(expr.type, yield* this.evalExpr(expr.expr, scope));
+        return scope.coerce(expr.type, yield* this.evalExpr(expr.expr, scope));
       case 'NumberLiteral':
         return expr.value;
       case 'StringLiteral':
@@ -658,7 +675,7 @@ export class McuVirtualMachine {
       const idx = Math.trunc(Number(yield* this.evalExpr(target.index, scope)));
       if (Array.isArray(obj) && idx >= 0 && idx < 256) {
         const elemType = target.object.kind === 'Identifier' ? scope.typeOf(target.object.name) : undefined;
-        obj[idx] = coerceToType(elemType, value);
+        obj[idx] = scope.coerce(elemType, value);
       }
     }
   }
