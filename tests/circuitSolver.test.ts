@@ -295,4 +295,23 @@ describe('CircuitSolver (Modified Nodal Analysis)', () => {
     const r = res.componentStates['r-1'].currentMa;
     expect(Math.abs(sw - r)).toBeLessThan(0.1);
   });
+  it('reports power-supply currents that satisfy Kirchhoff (bridge = capacitor + regulator input)', () => {
+    const psu = EXAMPLE_PROJECTS.find((p) => p.components.some((c) => c.id === 'reg-7805'))!;
+    const engine = new SimulationEngine(() => {});
+    engine.init(psu.components, defsMap);
+    let sawCharging = false;
+    for (let i = 0; i < 200; i++) {
+      const st = engine.tick(16, 1, psu.components, psu.wires, defsMap).componentStates;
+      if (i < 100) continue;
+      const bridge = st['brg-1'].currentMa;
+      const cap = st['c-filt'].currentMa;
+      const reg = st['reg-7805'].currentMa;
+      const quiescent = (st['c-filt'].voltageDiff / 5000) * 1000; // regulator IN -> GND 5 kOhm
+      expect(Math.abs(bridge - (cap + reg + quiescent))).toBeLessThan(0.5);
+      expect(reg).toBeCloseTo(st['led-psu'].currentMa, 0);
+      expect(Math.abs(st['tr-1'].currentMa)).toBeCloseTo(bridge, 0);
+      if (bridge > 1) sawCharging = true;
+    }
+    expect(sawCharging).toBe(true);
+  });
 });

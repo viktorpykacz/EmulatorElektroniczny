@@ -26,6 +26,7 @@ interface IdealTransformer {
   nS1: number;
   nS2: number;
   ratio: number; // Vsec / Vpri
+  compId: string;
 }
 
 export interface CircuitSolveResult {
@@ -205,6 +206,10 @@ export function solveCircuit(
   const zenerState = new Map<string, 'off' | 'forward' | 'breakdown'>();
   const bridgeDiodes = new Map<string, [boolean, boolean, boolean, boolean]>();
   const regulatorVout = new Map<string, number>();
+  // Regulator output current (A): drawn from IN as well, so the input side (filter capacitor) sees the load
+  const regulatorIout = new Map<string, number>();
+  // Secondary-side branch current of each ideal transformer (A), from the MNA solution
+  const transformerCurrents = new Map<string, number>();
   const transistorConducting = new Map<string, boolean>();
   const relayEnergized = new Map<string, boolean>();
   const logicOutputHigh = new Map<string, boolean>();
@@ -296,7 +301,7 @@ export function solveCircuit(
             const nS2 = getNode(comp.id, pS2.id);
             const vPri = Math.max(1, props.primaryVoltage ?? 230);
             const vSec = Math.max(0.1, props.secondaryVoltage ?? 9);
-            transformers.push({ nP1, nP2, nS1, nS2, ratio: vSec / vPri });
+            transformers.push({ nP1, nP2, nS1, nS2, ratio: vSec / vPri, compId: comp.id });
             resistors.push({ n1: nP1, n2: nP2, r: 1e5 });
             resistors.push({ n1: nS1, n2: nS2, r: 1e5 });
           }
@@ -725,6 +730,12 @@ export function solveCircuit(
         const nOut = getNode(comp.id, pOut.id);
         const vOut = regulatorVout.get(comp.id) ?? 0;
         stampNorton(nOut, nGnd, vOut, 0.1);
+        // Linear regulator: input current = output current (current source IN -> GND)
+        const pIn = def.pins.find((p) => p.id === 'IN') ?? def.pins[0];
+        const nIn = getNode(comp.id, pIn.id);
+        const iLoad = regulatorIout.get(comp.id) ?? 0;
+        if (nIn > 0) b[nIn - 1] -= iLoad;
+        if (nGnd > 0) b[nGnd - 1] += iLoad;
       }
 
       // Stamp Capacitor (Backward Euler companion model: Geq = C/dt, Ieq = Geq * Vprev)
@@ -845,6 +856,10 @@ export function solveCircuit(
 
     const sol = solveLinearSystem(A, b);
     nodeVoltages = [0, ...sol.slice(0, numNodes)];
+    for (let t = 0; t < numTr; t++) {
+      // The branch variable is the current flowing into S1 through the transformer; the winding delivers its negative.
+      transformerCurrents.set(transformers[t].compId, -(sol[numNodes + numV + t] ?? 0));
+    }
 
     // Check LED & Transistor conducting state convergence
     let changed = false;
@@ -953,6 +968,14 @@ export function solveCircuit(
         const prevV = regulatorVout.get(comp.id) ?? 0;
         if (Math.abs(nextV - prevV) > 0.02) {
           regulatorVout.set(comp.id, nextV);
+          changed = true;
+        }
+        const pOut = def.pins.find((p) => p.id === 'OUT') ?? def.pins[2];
+        const vOutNode = nodeVoltages[getNode(comp.id, pOut.id)] - nodeVoltages[getNode(comp.id, pGnd.id)];
+        // Only sourcing (the 7805 cannot sink current); clamp to a sane maximum
+        const nextI = Math.min(5, Math.max(0, (prevV - vOutNode) / 0.1));
+        if (Math.abs(nextI - (regulatorIout.get(comp.id) ?? 0)) > 0.0005) {
+          regulatorIout.set(comp.id, nextI);
           changed = true;
         }
       } else if (def.modelType === 'relay' && def.pins.length >= 2) {
@@ -1118,7 +1141,8 @@ export function solveCircuit(
       nextCapacitorVoltages[comp.id] = voltageDiff;
       const cFarads = Math.max(1e-9, (props.capacitanceUf ?? 470) * 1e-6);
       const vPrev = prevCapV[comp.id] ?? 0;
-      currentMa = ((cFarads * (voltageDiff - vPrev)) / dtSec) * 1000;
+      // Same companion resistance as stamped in the matrix (clamped to 0.5 ohm)
+      currentMa = ((voltageDiff - vPrev) / Math.max(0.5, dtSec / cFarads)) * 1000;
       const n1 = getNode(comp.id, def.pins[0].id);
       const n2 = getNode(comp.id, def.pins[1].id);
       netCurrents.set(n1, Math.max(netCurrents.get(n1) ?? 0, Math.abs(currentMa)));
@@ -1147,6 +1171,7 @@ export function solveCircuit(
       const pS2 = def.pins.find((p) => p.id === 'S2') ?? def.pins[3];
       voltageDiff = compPinV[pS1.id] - compPinV[pS2.id];
       active = Math.abs(voltageDiff) > 0.05;
+      currentMa = (transformerCurrents.get(comp.id) ?? 0) * 1000;
     } else if (def.modelType === 'bridge_rectifier' && def.pins.length >= 4) {
       const pPos = def.pins.find((p) => p.id === 'POS') ?? def.pins[2];
       const pNeg = def.pins.find((p) => p.id === 'NEG') ?? def.pins[3];
@@ -1154,6 +1179,12 @@ export function solveCircuit(
       const st = bridgeDiodes.get(comp.id) ?? [false, false, false, false];
       conducting = st.some(Boolean);
       active = conducting;
+      // DC output current = sum of the two upper diodes (AC1->POS, AC2->POS), Vf in series with 2 ohm
+      const vfBridge = props.forwardVoltage ?? 0.7;
+      const pAc1 = def.pins.find((p) => p.id === 'AC1') ?? def.pins[0];
+      const pAc2 = def.pins.find((p) => p.id === 'AC2') ?? def.pins[1];
+      const upper = [compPinV[pAc1.id] - compPinV[pPos.id], compPinV[pAc2.id] - compPinV[pPos.id]];
+      currentMa = upper.reduce((sum, v, i) => sum + (st[i] ? Math.max(0, (v - vfBridge) / 2) : 0), 0) * 1000;
     } else if (def.modelType === 'zener_diode' && def.pins.length >= 2) {
       voltageDiff = compPinV[def.pins[0].id] - compPinV[def.pins[1].id];
       const st = zenerState.get(comp.id) ?? 'off';
@@ -1166,6 +1197,7 @@ export function solveCircuit(
       const vIn = compPinV[pIn.id] - compPinV[pGnd.id];
       voltageDiff = compPinV[pOut.id] - compPinV[pGnd.id];
       active = voltageDiff >= 0.5;
+      currentMa = (regulatorIout.get(comp.id) ?? 0) * 1000;
       if (vIn > 35) {
         diagnostics.push({
           id: `reg-overvoltage-${comp.id}`,
