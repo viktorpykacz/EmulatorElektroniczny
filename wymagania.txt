@@ -1,0 +1,5 @@
+Jesteś ekspertem od projektowania desktopowych aplikacji i projektowania elektroniki.
+Zbuduj mi aplikację, w której mogę zaprojektować urządzenia elektroniczne i odpalić tryb symulacji jak każdy komponent pracuje.
+Użytkownik powinien mieć wybór róznych komponentów elektronicznych np. płytkę esp32, arduino uno, rezystory, silniczki DC, diody LED, itp. 
+Co więcej - w przypadku mikrokontrolerów takich jak esp32 i arduino uno - chciałbym żebyśmy zrobili emulator taki, że mogę napisać program na ten mikrokontroler a potem w symulacji mógłbym emulować pracę mikrokontrolera.
+Dobrze by było jakby aplikacja miała pasek nawigacyjny poziomy na samej górze i UX aplikacji byłby użyteczny.
