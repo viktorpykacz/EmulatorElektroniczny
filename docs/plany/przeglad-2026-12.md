@@ -21,6 +21,6 @@ Stany: `[ ]` do zrobienia, `[~]` w trakcie (gałąź), `[?]` czeka na odbiór, `
 |---|---|---|---|---|
 | B1 | [x] | G | **Testy lexera i parsera** (dziś testowane tylko pośrednio przez interpreter). Opis: `tools/zlecenia/B1.md`. | `tests/lexer.test.ts`, `tests/parser.test.ts` |
 | B2 | [ ] | C | Prądy w stanie komponentów: mostek Graetza, stabilizator i transformator pokazują 0 mA, a kondensator filtrujący ujemny prąd przy ładowaniu (różnica względem stanu sprzed wszystkich podkroków AC). | `src/engine/circuitSolver.ts`, testy |
-| B3 | [ ] | G | Brakujące API Arduino w interpreterze: `Serial.parseInt()`, `String.indexOf/substring/charAt/trim`, `constrain` dla float, `abs` w makrach. Wzór: `callSerial` i obsługa metod `String` w `interpreter.ts`. | `src/engine/mcu/interpreter.ts`, `tests/mcuInterpreter.test.ts` |
+| B3 | [~] agy/B3 | G | Brakujące API Arduino w interpreterze: `Serial.parseInt()`, `String.indexOf/substring/charAt/trim`, `constrain` dla float, `abs` w makrach. Wzór: `callSerial` i obsługa metod `String` w `interpreter.ts`. | `src/engine/mcu/interpreter.ts`, `tests/mcuInterpreter.test.ts` |
 | B4 | [ ] | C | Decyzja: czy emulować 16-bitowy `int` na Arduino Uno (przepełnienie przy 32767), czy zostawić 32-bitowy jak na ESP32. | `src/engine/mcu/interpreter.ts`, `boards.ts` |
 | B5 | [ ] | C | Pakiet JS ma ponad 500 kB (CodeMirror): leniwe ładowanie widoku `Kod MCU`. | `src/App.tsx`, `vite.config.ts` |
