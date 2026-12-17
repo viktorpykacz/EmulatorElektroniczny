@@ -173,4 +173,94 @@ describe('MCU Virtual Machine (Arduino Uno & ESP32)', () => {
     vm.step(150);
     expect(vm.hw.pinTones[8]).toBe(0);
   });
+  const runWithInput = (code: string, input: string) => {
+    const logs: string[] = [];
+    const vm = new McuVirtualMachine(ARDUINO_UNO_SPEC, code, (line) => logs.push(line));
+    vm.pushSerialInput(input);
+    vm.step(0);
+    return { vm, logs };
+  };
+
+  it('parses numbers from serial input without blocking (parseInt / parseFloat)', () => {
+    const { vm, logs } = runWithInput(
+      `void setup() {
+        Serial.println(Serial.parseInt());
+        Serial.println(Serial.parseInt());
+        Serial.println(Serial.parseFloat());
+        Serial.println(Serial.parseInt());
+      }
+      void loop() {}`,
+      'ab-42,7 3.5x'
+    );
+    expect(vm.error).toBeNull();
+    expect(logs).toEqual(['-42', '7', '3.50', '0']);
+  });
+
+  it('reads serial strings with readStringUntil, peek and write', () => {
+    const { vm, logs } = runWithInput(
+      `void setup() {
+        Serial.println(Serial.peek());
+        Serial.println(Serial.readStringUntil('\\n'));
+        Serial.println(Serial.readStringUntil('\\n'));
+        Serial.println(Serial.available());
+        Serial.write(65);
+        Serial.write("BC");
+        Serial.println();
+      }
+      void loop() {}`,
+      'on\noff\n'
+    );
+    expect(vm.error).toBeNull();
+    expect(logs).toEqual(['111', 'on', 'off', '0', 'ABC']);
+  });
+
+  it('supports Arduino String methods, including in-place trim/toUpperCase/replace', () => {
+    const { vm, logs } = runWithInput(
+      `void setup() {
+        String t = "temp=21.5C";
+        Serial.println(t.indexOf('='));
+        Serial.println(t.indexOf("C"));
+        Serial.println(t.indexOf("x"));
+        Serial.println(t.lastIndexOf('e'));
+        Serial.println(t.substring(5));
+        Serial.println(t.substring(0, 4));
+        Serial.println(t.substring(5, 9).toFloat());
+        Serial.println(t.charAt(0));
+        Serial.println(t.startsWith("temp"));
+        Serial.println(t.endsWith("F"));
+        Serial.println(t.equals("temp=21.5C"));
+        Serial.println(t.equalsIgnoreCase("TEMP=21.5c"));
+        Serial.println(t.compareTo("a") > 0);
+        String s = "  Hello World  ";
+        s.trim();
+        s.toUpperCase();
+        s.replace("WORLD", "ARDUINO");
+        Serial.println(s);
+      }
+      void loop() {}`,
+      ''
+    );
+    expect(vm.error).toBeNull();
+    expect(logs).toEqual([
+      '4', '9', '-1', '1', '21.5C', 'temp', '21.50', '116', '1', '0', '1', '1', '1', 'HELLO ARDUINO',
+    ]);
+  });
+
+  it('runs a typical serial command sketch (readStringUntil + trim + equals)', () => {
+    const { vm } = runWithInput(
+      `void setup() { pinMode(13, OUTPUT); Serial.begin(9600); }
+      void loop() {
+        if (Serial.available() > 0) {
+          String cmd = Serial.readStringUntil('\\n');
+          cmd.trim();
+          if (cmd.equals("on")) digitalWrite(13, HIGH);
+          if (cmd.equals("off")) digitalWrite(13, LOW);
+        }
+        delay(10);
+      }`,
+      ' on \n'
+    );
+    expect(vm.error).toBeNull();
+    expect(vm.hw.pinOutputs[13]).toBe(1);
+  });
 });

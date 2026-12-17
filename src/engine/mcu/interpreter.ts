@@ -418,7 +418,7 @@ export class McuVirtualMachine {
       case 'Assign':
         return this.isFloatExpr(expr.target, scope);
       case 'Call': {
-        if (expr.callee.kind === 'Member') return expr.callee.property === 'toFloat';
+        if (expr.callee.kind === 'Member') return ['toFloat', 'toDouble', 'parseFloat'].includes(expr.callee.property);
         if (expr.callee.kind !== 'Identifier') return false;
         if (FLOAT_FUNCS.has(expr.callee.name)) return true;
         return isFloatType(this.functions.get(expr.callee.name)?.returnType);
@@ -619,9 +619,15 @@ export class McuVirtualMachine {
           }
           const targetObj = yield* this.evalExpr(expr.callee.object, scope);
           if (typeof targetObj === 'string') {
-            if (expr.callee.property === 'length') return targetObj.length;
-            if (expr.callee.property === 'toInt') return parseInt(targetObj, 10) || 0;
-            if (expr.callee.property === 'toFloat') return parseFloat(targetObj) || 0;
+            const result = this.callStringMethod(targetObj, expr.callee.property, args);
+            if (result.mutated !== undefined) {
+              // trim(), toUpperCase(), replace()… change the String in place, as in Arduino
+              if (expr.callee.object.kind === 'Identifier') {
+                yield* this.assignTarget(expr.callee.object, result.mutated, scope);
+              }
+              return 0;
+            }
+            return result.value;
           }
           return 0;
         }
@@ -657,6 +663,78 @@ export class McuVirtualMachine {
     }
   }
 
+  private callStringMethod(text: string, method: string, args: RuntimeValue[]): { value: RuntimeValue; mutated?: string } {
+    // Arduino accepts both String and char arguments; a char literal is a number in the AST
+    const str = (v: RuntimeValue | undefined): string =>
+      typeof v === 'number' ? String.fromCharCode(v) : v === undefined ? '' : String(v);
+    const num = (v: RuntimeValue | undefined, fallback: number): number =>
+      v === undefined ? fallback : Math.trunc(Number(v));
+    switch (method) {
+      case 'length':
+        return { value: text.length };
+      case 'toInt':
+        return { value: parseInt(text, 10) || 0 };
+      case 'toFloat':
+      case 'toDouble':
+        return { value: parseFloat(text) || 0 };
+      case 'indexOf':
+        return { value: text.indexOf(str(args[0]), num(args[1], 0)) };
+      case 'lastIndexOf':
+        return { value: args[1] === undefined ? text.lastIndexOf(str(args[0])) : text.lastIndexOf(str(args[0]), num(args[1], 0)) };
+      case 'substring': {
+        const from = Math.max(0, num(args[0], 0));
+        const to = args[1] === undefined ? text.length : Math.max(0, num(args[1], text.length));
+        return { value: text.substring(from, to) };
+      }
+      case 'charAt': {
+        const i = num(args[0], 0);
+        return { value: i >= 0 && i < text.length ? text.charCodeAt(i) : 0 };
+      }
+      case 'startsWith':
+        return { value: text.startsWith(str(args[0])) };
+      case 'endsWith':
+        return { value: text.endsWith(str(args[0])) };
+      case 'equals':
+        return { value: text === str(args[0]) };
+      case 'equalsIgnoreCase':
+        return { value: text.toLowerCase() === str(args[0]).toLowerCase() };
+      case 'compareTo': {
+        const other = str(args[0]);
+        return { value: text < other ? -1 : text > other ? 1 : 0 };
+      }
+      case 'trim':
+        return { value: 0, mutated: text.trim() };
+      case 'toUpperCase':
+        return { value: 0, mutated: text.toUpperCase() };
+      case 'toLowerCase':
+        return { value: 0, mutated: text.toLowerCase() };
+      case 'replace':
+        return { value: 0, mutated: text.split(str(args[0])).join(str(args[1])) };
+      default:
+        return { value: 0 };
+    }
+  }
+
+  /** Non-blocking Stream.parseInt/parseFloat: skip leading junk, read the number, leave the terminator queued. */
+  private parseSerialNumber(allowDot: boolean): number {
+    const q = this.serialInputQueue;
+    const isStart = (ch: string) => /[0-9-]/.test(ch) || (allowDot && ch === '.');
+    while (q.length > 0 && !isStart(q[0])) q.shift();
+    let text = '';
+    let sawDot = false;
+    if (q[0] === '-') text += q.shift();
+    while (q.length > 0) {
+      const ch = q[0];
+      if (/[0-9]/.test(ch)) text += q.shift();
+      else if (allowDot && ch === '.' && !sawDot) {
+        sawDot = true;
+        text += q.shift();
+      } else break;
+    }
+    const value = allowDot ? parseFloat(text) : parseInt(text, 10);
+    return Number.isFinite(value) ? value : 0;
+  }
+
   private callSerial(method: string, args: RuntimeValue[], formatArg: () => string): RuntimeValue {
     if (method === 'begin') return 0;
     if (method === 'print' || method === 'println') {
@@ -679,6 +757,23 @@ export class McuVirtualMachine {
       const str = this.serialInputQueue.join('');
       this.serialInputQueue = [];
       return str;
+    }
+    if (method === 'readStringUntil') {
+      const terminator = typeof args[0] === 'number' ? String.fromCharCode(args[0]) : String(args[0] ?? '\n');
+      const idx = this.serialInputQueue.indexOf(terminator);
+      const taken = idx >= 0 ? this.serialInputQueue.splice(0, idx + 1).slice(0, -1) : this.serialInputQueue.splice(0);
+      return taken.join('');
+    }
+    if (method === 'peek') {
+      const ch = this.serialInputQueue[0];
+      return ch !== undefined ? ch.charCodeAt(0) : -1;
+    }
+    if (method === 'parseInt') return this.parseSerialNumber(false);
+    if (method === 'parseFloat') return this.parseSerialNumber(true);
+    if (method === 'write') {
+      const text = typeof args[0] === 'number' ? String.fromCharCode(args[0] & 0xff) : String(args[0] ?? '');
+      this.serialBuffer += text;
+      return text.length;
     }
     return 0;
   }
